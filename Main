@@ -1,265 +1,82 @@
-import os
-import csv
-import logging
-from datetime import datetime
+import os, csv, uuid, logging
 from pathlib import Path
-from uuid import uuid4
+from datetime import datetime
 
-DATA_DIR = Path("data_store")
-LOG_DIR = DATA_DIR / "logs"
-PRODUCTS_CSV = DATA_DIR / "products.csv"
-CUSTOMERS_CSV = DATA_DIR / "customers.csv"
-ORDERS_CSV = DATA_DIR / "orders.csv"
-ORDER_ITEMS_CSV = DATA_DIR / "order_items.csv"
-PAYMENTS_CSV = DATA_DIR / "payments.csv"
-RECEIPTS_DIR = DATA_DIR / "receipts"
+base = Path("data_store")
+base.mkdir(exist_ok=True)
 
+files = {
+    "products": base / "products.csv",
+    "customers": base / "customers.csv",
+    "orders": base / "orders.csv",
+    "order_items": base / "order_items.csv",
+    "payments": base / "payments.csv"
+}
 
-def setup_env():
-    os.makedirs(DATA_DIR, exist_ok=True)
-    os.makedirs(LOG_DIR, exist_ok=True)
-    os.makedirs(RECEIPTS_DIR, exist_ok=True)
-    logging.basicConfig(filename=LOG_DIR / "app.log", level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logging.basicConfig(filename=base / "log.txt", level=logging.INFO, format="%(asctime)s %(message)s")
 
-
-def now_ts():
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-
-def gen_id(prefix):
-    return f"{prefix}_{uuid4().hex[:8]}"
-
-
-def ensure_csv(path, header, seed_rows=None):
-    if not path.exists():
-        with open(path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=header)
-            writer.writeheader()
-            if seed_rows:
-                for r in seed_rows:
-                    writer.writerow(r)
-
-
-def init_data():
-    setup_env()
-    ensure_csv(PRODUCTS_CSV, ["id", "name", "price", "stock"], [
-        {"id": "p1001", "name": "USB-C Cable", "price": "1200", "stock": "50"},
-        {"id": "p1002", "name": "Wireless Mouse", "price": "3500", "stock": "30"},
-        {"id": "p1003", "name": "Mechanical Keyboard", "price": "14500", "stock": "20"},
-        {"id": "p1004", "name": "Laptop Stand", "price": "4200", "stock": "25"}
-    ])
-    ensure_csv(CUSTOMERS_CSV, ["id", "name", "email"], [
-        {"id": "c2001", "name": "Ali Raza", "email": "ali@example.com"},
-        {"id": "c2002", "name": "Sara Khan", "email": "sara@example.com"},
-        {"id": "c2003", "name": "Bilal Ahmed", "email": "bilal@example.com"}
-    ])
-    ensure_csv(ORDERS_CSV, ["id", "customer_id", "total", "status", "created_at"]) 
-    ensure_csv(ORDER_ITEMS_CSV, ["order_id", "product_id", "qty", "price"]) 
-    ensure_csv(PAYMENTS_CSV, ["order_id", "amount", "method", "paid_at"]) 
-
-
-def read_all(path):
-    with open(path, newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
-
-
-def write_all(path, header, rows):
-    with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=header)
-        w.writeheader()
-        for r in rows:
-            w.writerow(r)
-
-
-def append_row(path, header, row):
-    exists = path.exists()
-    with open(path, "a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=header)
-        if not exists:
-            w.writeheader()
+def write_csv(file, row, header):
+    exists = file.exists()
+    with open(file, "a", newline="") as f:
+        w = csv.writer(f)
+        if not exists: w.writerow(header)
         w.writerow(row)
 
+def read_csv(file):
+    if not file.exists(): return []
+    with open(file, newline="") as f:
+        return list(csv.DictReader(f))
+
+def add_product():
+    pid = str(uuid.uuid4())[:8]
+    name = input("Product name: ")
+    price = input("Price: ")
+    stock = input("Stock: ")
+    write_csv(files["products"], [pid, name, price, stock], ["id", "name", "price", "stock"])
+    logging.info(f"Product added {name}")
+
+def add_customer():
+    cid = str(uuid.uuid4())[:8]
+    name = input("Customer name: ")
+    write_csv(files["customers"], [cid, name], ["id", "name"])
+    logging.info(f"Customer added {name}")
 
 def list_products():
-    rows = read_all(PRODUCTS_CSV)
-    print("ID | Name | Price | Stock")
-    for r in rows:
-        print(f"{r['id']} | {r['name']} | {int(r['price'])} | {int(r['stock'])}")
-
+    for p in read_csv(files["products"]):
+        print(p["id"], p["name"], p["price"], p["stock"])
 
 def list_customers():
-    rows = read_all(CUSTOMERS_CSV)
-    print("ID | Name | Email")
-    for r in rows:
-        print(f"{r['id']} | {r['name']} | {r['email']}")
+    for c in read_csv(files["customers"]):
+        print(c["id"], c["name"])
 
-
-def find_by_id(rows, id_key, id_val):
-    for r in rows:
-        if r[id_key] == id_val:
-            return r
-    return None
-
-
-def update_product_stock(pid, delta):
-    rows = read_all(PRODUCTS_CSV)
-    for r in rows:
-        if r["id"] == pid:
-            r["stock"] = str(int(r["stock"]) + delta)
-            break
-    write_all(PRODUCTS_CSV, ["id", "name", "price", "stock"], rows)
-
-
-def place_order():
-    products = read_all(PRODUCTS_CSV)
-    customers = read_all(CUSTOMERS_CSV)
-    list_customers()
-    cid = input("Enter customer ID: ").strip()
-    if not find_by_id(customers, "id", cid):
-        print("Customer not found")
-        return
-    basket = []
-    total = 0
+def make_order():
+    oid = str(uuid.uuid4())[:8]
+    cid = input("Customer ID: ")
+    write_csv(files["orders"], [oid, cid], ["id", "customer_id"])
     while True:
-        list_products()
-        pid = input("Product ID (or blank to checkout): ").strip()
-        if not pid:
-            break
-        prod = find_by_id(products, "id", pid)
-        if not prod:
-            print("Not found")
-            continue
-        qty = input("Qty: ").strip()
-        if not qty.isdigit() or int(qty) <= 0:
-            print("Invalid qty")
-            continue
-        qty = int(qty)
-        if qty > int(prod["stock"]):
-            print("Insufficient stock")
-            continue
-        price = int(prod["price"]) * qty
-        basket.append((pid, qty, int(prod["price"])) )
-        total += price
-    if not basket:
-        print("Empty basket")
-        return
-    oid = gen_id("ord")
-    for pid, qty, unit_price in basket:
-        update_product_stock(pid, -qty)
-        append_row(ORDER_ITEMS_CSV, ["order_id", "product_id", "qty", "price"], {"order_id": oid, "product_id": pid, "qty": str(qty), "price": str(unit_price)})
-    append_row(ORDERS_CSV, ["id", "customer_id", "total", "status", "created_at"], {"id": oid, "customer_id": cid, "total": str(total), "status": "PENDING_PAYMENT", "created_at": now_ts()})
-    logging.info(f"order_created id={oid} customer={cid} total={total}")
-    print(f"Order {oid} total {total}")
-    method = input("Payment method (CASH/CARD): ").strip().upper() or "CASH"
-    pay(oid, total, method)
+        pid = input("Product ID (or 'done'): ")
+        if pid == "done": break
+        qty = input("Quantity: ")
+        write_csv(files["order_items"], [oid, pid, qty], ["order_id", "product_id", "qty"])
+    logging.info(f"Order created {oid}")
 
-
-def pay(order_id, amount, method):
-    append_row(PAYMENTS_CSV, ["order_id", "amount", "method", "paid_at"], {"order_id": order_id, "amount": str(amount), "method": method, "paid_at": now_ts()})
-    rows = read_all(ORDERS_CSV)
-    for r in rows:
-        if r["id"] == order_id:
-            r["status"] = "PAID"
-            break
-    write_all(ORDERS_CSV, ["id", "customer_id", "total", "status", "created_at"], rows)
-    logging.info(f"payment_captured order={order_id} amount={amount} method={method}")
-    print("Payment captured")
-    export_receipt(order_id)
-
-
-def list_orders():
-    rows = read_all(ORDERS_CSV)
-    if not rows:
-        print("No orders")
-        return
-    print("ID | Customer | Total | Status | Created")
-    for r in rows:
-        print(f"{r['id']} | {r['customer_id']} | {r['total']} | {r['status']} | {r['created_at']}")
-
-
-def order_details(order_id):
-    orders = read_all(ORDERS_CSV)
-    items = read_all(ORDER_ITEMS_CSV)
-    products = read_all(PRODUCTS_CSV)
-    customers = read_all(CUSTOMERS_CSV)
-    o = find_by_id(orders, "id", order_id)
-    if not o:
-        print("Not found")
-        return
-    c = find_by_id(customers, "id", o["customer_id"]) or {"name": "Unknown", "email": ""}
-    print(f"Order {o['id']} | {o['status']} | {o['created_at']}")
-    print(f"Customer {c.get('name')} | {c.get('email')}")
-    print("Items:")
-    for it in items:
-        if it["order_id"] == o["id"]:
-            p = find_by_id(products, "id", it["product_id"]) or {"name": it["product_id"]}
-            print(f"- {p['name']} x{it['qty']} @ {it['price']}")
-    print(f"Total {o['total']}")
-
-
-def export_receipt(order_id):
-    orders = read_all(ORDERS_CSV)
-    payments = read_all(PAYMENTS_CSV)
-    items = read_all(ORDER_ITEMS_CSV)
-    products = read_all(PRODUCTS_CSV)
-    customers = read_all(CUSTOMERS_CSV)
-    o = find_by_id(orders, "id", order_id)
-    if not o:
-        return
-    c = find_by_id(customers, "id", o["customer_id"]) or {"name": "Customer", "email": ""}
-    pay = find_by_id(payments, "order_id", order_id) or {"method": "", "paid_at": ""}
-    path = RECEIPTS_DIR / f"{order_id}.txt"
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("E-Commerce Receipt\n")
-        f.write(f"Order: {o['id']}\n")
-        f.write(f"Date: {o['created_at']}\n")
-        f.write(f"Customer: {c.get('name')} <{c.get('email')}>\n")
-        f.write("Items:\n")
-        for it in items:
-            if it["order_id"] == o["id"]:
-                p = find_by_id(products, "id", it["product_id"]) or {"name": it["product_id"]}
-                f.write(f"- {p['name']} x{it['qty']} @ {it['price']}\n")
-        f.write(f"Total: {o['total']}\n")
-        f.write(f"Payment: {pay.get('method','')} at {pay.get('paid_at','')}\n")
-    logging.info(f"receipt_exported order={order_id} path={path}")
-    print(f"Receipt saved to {path}")
-
-
-def restock():
-    list_products()
-    pid = input("Product ID: ").strip()
-    qty = input("Add Qty: ").strip()
-    if not qty.isdigit():
-        print("Invalid")
-        return
-    update_product_stock(pid, int(qty))
-    logging.info(f"restock product={pid} qty={qty}")
-    print("Updated")
-
+def make_payment():
+    pid = str(uuid.uuid4())[:8]
+    oid = input("Order ID: ")
+    amt = input("Amount: ")
+    write_csv(files["payments"], [pid, oid, amt, datetime.now()], ["id", "order_id", "amount", "time"])
+    logging.info(f"Payment {pid} for order {oid}")
 
 def menu():
     while True:
-        print("\n1) List Products 2) List Customers 3) Place Order 4) Orders 5) Order Details 6) Restock 7) Exit")
-        choice = input("Select: ").strip()
-        if choice == "1":
-            list_products()
-        elif choice == "2":
-            list_customers()
-        elif choice == "3":
-            place_order()
-        elif choice == "4":
-            list_orders()
-        elif choice == "5":
-            oid = input("Order ID: ").strip()
-            order_details(oid)
-        elif choice == "6":
-            restock()
-        elif choice == "7":
-            break
-        else:
-            print("Invalid")
+        print("\n1.Add Product 2.Add Customer 3.List Products 4.List Customers 5.Make Order 6.Make Payment 7.Exit")
+        c = input("Choice: ")
+        if c=="1": add_product()
+        elif c=="2": add_customer()
+        elif c=="3": list_products()
+        elif c=="4": list_customers()
+        elif c=="5": make_order()
+        elif c=="6": make_payment()
+        elif c=="7": break
 
-
-if __name__ == "__main__":
-    init_data()
-    menu()
+menu()
